@@ -108,10 +108,9 @@ ssh -p 8022 u0_a250@192.168.0.12
 *(Replace `u0_a250` with your Termux username, and `192.168.0.12` with the phone's current Wi-Fi IP address).*
 
 ### 2. Enter the Ubuntu Chroot
-Once logged into Termux, switch to root and enter the Ubuntu chroot environment:
+Once logged into Termux, run the chroot command using Android's native superuser binary (`su -c`) with Termux's absolute bash path to enter the Ubuntu chroot:
 ```bash
-tsu
-sh /data/data/com.termux/files/home/scripts/chroot-ubuntu.sh
+su -c "/data/data/com.termux/files/usr/bin/bash /data/data/com.termux/files/home/scripts/chroot-ubuntu.sh"
 ```
 You are now in a full Ubuntu environment running on your phone!
 
