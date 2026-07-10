@@ -116,36 +116,82 @@ If the stock kernel is missing features:
 
 ---
 
-## Phase 3 — Install Docker Engine
+## Phase 3 — Install Docker Engine (Native)
 
-Once rooted with a compatible kernel:
+Once the phone is rooted (Phase 1) and your kernel has the required configs enabled (Phase 2), follow these instructions to install and configure Native Docker inside Termux.
 
-### Install Docker via Termux (with root)
+### 1. Install `tsu` (Termux Superuser Wrapper)
+To run Docker, you need to execute commands as root. The `tsu` package is the standard tool in Termux to execute commands with root privileges while preserving the correct environment paths.
+
+Log in to Termux via SSH or open the app directly and run:
+```bash
+# Update repositories and install tsu
+pkg update && pkg install tsu -y
+```
+To verify, run `sudo id` or `tsu`. You should see `uid=0(root)`.
+
+### 2. Download and Install Docker Static Binaries
+Since official Termux packages do not distribute Docker, we use the official static binaries compiled for the ARM64 (`aarch64`) architecture.
 
 ```bash
-# Inside Termux (with Magisk root):
-pkg install tsu  # Termux su wrapper
+# Create and move to a temporary directory
+mkdir -p ~/docker-temp && cd ~/docker-temp
 
-# Mount cgroups (required for Docker)
-su -c "mount -t tmpfs -o uid=0,gid=0,mode=0755 cgroup /sys/fs/cgroup"
-su -c "mkdir -p /sys/fs/cgroup/memory"
-su -c "mount -t cgroup -o memory cgroup /sys/fs/cgroup/memory"
-
-# Download Docker static binaries (arm64)
+# Download Docker static binaries (example uses stable v27.5.1)
 curl -fsSL https://download.docker.com/linux/static/stable/aarch64/docker-27.5.1.tgz -o docker.tgz
-tar xzf docker.tgz
-su -c "cp docker/* /usr/local/bin/"
-rm -rf docker docker.tgz
 
-# Start Docker daemon
-su -c "dockerd --iptables=false --bridge=none &"
+# Extract the archive
+tar -xzf docker.tgz
 
-# Test Docker
-su -c "docker run hello-world"
+# Copy all extracted binaries into the Termux bin directory using sudo/tsu
+sudo cp docker/* $PREFIX/bin/
+
+# Clean up temporary files
+cd ~ && rm -rf ~/docker-temp
+
+# Verify that the docker binary is available and executable
+docker --version
 ```
 
-### Alternative: Install via proot-distro + tsu
+### 3. Mount Control Groups (cgroups)
+Android kernels do not mount control groups (`cgroups`) automatically to the locations expected by the Docker daemon. You must remount the `/sys/fs/cgroup` directory and mount all subsystems required by Docker (`cpu`, `cpuacct`, `cpuset`, `devices`, `freezer`, `memory`, `pids`).
 
+Run the following commands in Termux:
+```bash
+# Remount cgroup parent directory as read-write, or mount as tmpfs if needed
+sudo mount -o remount,rw /sys/fs/cgroup 2>/dev/null || sudo mount -t tmpfs -o uid=0,gid=0,mode=0755 cgroup /sys/fs/cgroup
+
+# Mount each required subsystem
+for sys in cpu cpuacct cpuset devices freezer memory pids; do
+    sudo mkdir -p "/sys/fs/cgroup/$sys"
+    sudo mount -t cgroup -o "$sys" "$sys" "/sys/fs/cgroup/$sys" 2>/dev/null || true
+done
+```
+
+### 4. Start the Docker Daemon (with Bypass Configurations)
+Start the Docker daemon in the background with specific parameters to bypass Android routing/kernel constraints:
+```bash
+sudo dockerd --iptables=false --bridge=none &
+```
+
+> [!IMPORTANT]
+> **Why these bypass flags are required on Android:**
+> - `--iptables=false`: Stops Docker from adding rules to the host iptables. Android uses standard and custom routing tables that conflicts with Docker’s standard rules, which would otherwise fail to boot the daemon or disrupt your phone's network connectivity.
+> - `--bridge=none`: Disables the default `docker0` bridge network. Standard bridging and virtual ethernet (`veth`) configurations are often blocked or unconfigured in the default Android system routing.
+>
+> **Implication**: Since bridging is disabled, you **cannot** run containers on the default bridge network. All containers requiring network access must use host networking by passing the `--net=host` flag.
+
+### 5. Run a Hello-World Container
+To test your installation, run the official hello-world container. You must specify `--net=host` for the container to function:
+```bash
+sudo docker run --net=host hello-world
+```
+If successful, you will see the *"Hello from Docker!"* message.
+
+---
+
+### Alternative: Install via proot-distro + tsu
+If you encounter persistent issues with native execution, you can run Docker inside a proot-distro environment (which simulates a traditional Linux distribution like Ubuntu):
 ```bash
 # Install Ubuntu via proot-distro
 pkg install proot-distro
@@ -162,24 +208,70 @@ docker run hello-world
 
 ---
 
-## Phase 4 — Make Docker Persistent
+## Phase 4 — Automate Startup using Termux:Boot
 
-### Create a Docker boot script
+To ensure the Docker daemon and your cgroups are configured automatically whenever the device boots up, you can use the `Termux:Boot` extension.
 
-Update `~/.termux/boot/start-sshd`:
+### 1. Install Termux:Boot App
+If you haven't already, install the `Termux:Boot` app. You can find the APK in your workspace: [termux-boot-app_v0.8.1+github.debug.apk](file:///Users/supriyopaul/Documents/code/planyovacations/phone-server/termux-boot-app_v0.8.1%2Bgithub.debug.apk).
+Run from your host machine (Mac) via ADB:
 ```bash
-#!/usr/bin/env bash
-termux-wake-lock
-sshd
-
-# Mount cgroups for Docker
-su -c "mount -t tmpfs -o uid=0,gid=0,mode=0755 cgroup /sys/fs/cgroup 2>/dev/null || true"
-su -c "mkdir -p /sys/fs/cgroup/memory"
-su -c "mount -t cgroup -o memory cgroup /sys/fs/cgroup/memory 2>/dev/null || true"
-
-# Start Docker daemon
-su -c "dockerd --iptables=false --bridge=none &"
+adb install termux-boot-app_v0.8.1+github.debug.apk
 ```
+
+> [!IMPORTANT]
+> **Crucial Setup Action:** After installation, you **must** open the "Termux:Boot" app once manually on the phone's screen. This registers the boot receiver with Android. Additionally, ensure Termux and Termux:Boot are excluded from Android battery optimizations so they are not killed in the background.
+
+### 2. Create the Boot Script
+Termux:Boot will execute any script placed in the `~/.termux/boot/` directory upon device boot.
+
+Create the script `~/.termux/boot/start-docker`:
+```bash
+# Create directory if it doesn't exist
+mkdir -p ~/.termux/boot
+
+# Create the start-docker script
+cat << 'EOF' > ~/.termux/boot/start-docker
+#!/usr/bin/env bash
+
+# Prevent CPU from sleeping
+termux-wake-lock
+
+# Start SSH daemon if not already running
+if ! pgrep -x "sshd" >/dev/null; then
+    sshd
+fi
+
+# Mount cgroups for Docker (requires root via su)
+su -c "mount -o remount,rw /sys/fs/cgroup 2>/dev/null || mount -t tmpfs -o uid=0,gid=0,mode=0755 cgroup /sys/fs/cgroup"
+
+for sys in cpu cpuacct cpuset devices freezer memory pids; do
+    su -c "mkdir -p /sys/fs/cgroup/$sys"
+    su -c "mount -t cgroup -o $sys $sys /sys/fs/cgroup/$sys 2>/dev/null || true"
+done
+
+# Start the Docker daemon in the background and redirect output to a log file
+su -c "dockerd --iptables=false --bridge=none > /data/data/com.termux/files/usr/var/log/dockerd.log 2>&1 &"
+EOF
+```
+
+### 3. Set Execution Permissions
+Make the boot script executable so that Termux:Boot can run it:
+```bash
+chmod +x ~/.termux/boot/start-docker
+```
+
+### 4. Verify Setup
+Verify that the script runs successfully without syntax or execution errors:
+```bash
+# Test manually:
+bash ~/.termux/boot/start-docker
+```
+Check if the Docker daemon is running by calling:
+```bash
+docker ps
+```
+Or check the logs at `/data/data/com.termux/files/usr/var/log/dockerd.log`.
 
 ---
 

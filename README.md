@@ -70,112 +70,76 @@ We completed the process of unlocking, rooting, and validating the OnePlus 7T. H
 1. Launched Magisk, clicked the popup **"Requires Additional Setup"**, and let the phone reboot automatically one last time.
 2. Opened Magisk, went to the **Superuser** tab (shield icon), and toggled **[SharedUID] Shell** to **ON** (enabling root command execution over ADB).
 
----
+## 2. Server Configuration & Subsystem Verification
 
-## 2. Server Configuration & Verification
-
-To verify that the server was healthy and all subsystems were functional, we wrote a test suite script:
-
+To verify that the server is healthy and Termux subsystems are functional, run the verification script:
 ```bash
 ./scripts/test_connection.sh
 ```
 
-### Verification Logs & Output:
-```text
-====================================================
-          Phone Server Verification Suite           
-====================================================
-[+] PASS: ADB tool is installed on Mac.
-[+] PASS: Connected to device <device-id>
-[*] Checking device root status...
-[+] PASS: Device is ROOTED!
-[*] Verifying installed packages on the phone...
-[+] PASS: Termux app is installed.
-[+] PASS: Termux:Boot extension is installed.
-[*] Checking battery optimization exclusion...
-[+] PASS: Termux is exempted from battery optimization.
-[*] Checking Wi-Fi IP configuration...
-[+] PASS: Interface wlan0 has IP: <phone-ip>
-[*] Checking for running sshd process in Termux...
-[+] PASS: sshd daemon is currently running on the phone.
-[*] Verifying SSH connectivity via ADB port forward...
-[+] PASS: SSH connection established successfully!
-====================================================
-                   Tests Complete                   
-====================================================
-```
-
-Additionally, we verified that the stock OxygenOS kernel (`4.14.180-perf+`) already has **full native Docker features enabled**:
-- **Namespaces**: `CONFIG_NAMESPACES`, `CONFIG_NET_NS`, `CONFIG_PID_NS` (Enabled)
-- **Control Groups**: `CONFIG_CGROUPS`, `CONFIG_MEMCG` (Enabled)
-- **Virtual Networking**: `CONFIG_VETH`, `CONFIG_BRIDGE` (Enabled)
-- **Storage Drivers**: `CONFIG_OVERLAY_FS` (Enabled)
+This validates ADB connectivity, superuser/root permissions, termux package installs, Wi-Fi IP addressing, and the SSH daemon.
 
 ---
 
-## 3. Next Steps: Native Docker Installation
+## 3. Ubuntu Chroot & Docker Architecture
 
-Follow these steps to install and run native Docker container engines inside Termux on the phone:
+The stock OnePlus 7T kernel (`4.14.180-perf+`) has strict security configurations (no user namespaces, no PID namespaces, missing POSIX Message Queues, and no cgroup v2 BPF devices controller support). 
 
-### Step 1: Install `tsu` (Termux Superuser Wrapper)
-Login to Termux via SSH:
+To achieve full Docker containerization on the stock kernel with zero emulation overhead, we implemented a custom architecture:
+1. **Ubuntu Chroot:** Sitting in Termux's local storage filesystem (`ext4` on `/data`) for maximum performance, mounted dynamically using a safe, loop-free mount detection algorithm in [chroot-ubuntu.sh](file:///Users/supriyopaul/Documents/code/planyovacations/phone-server/scripts/chroot-ubuntu.sh).
+2. **Docker v20.10.24:** We deployed official static Docker binaries inside the chroot, bypassing the BuildKit startup dependency of newer Docker releases.
+3. ** rUnc Wrapper Interceptor:** We placed a custom Python-based interceptor script at `/usr/bin/runc` (symlinked from `/usr/sbin/runc` where containerd invokes it). This interceptor dynamically edits the container's OCI `config.json` before launch:
+   * Removes unsupported `pid`, `ipc`, and `user` namespaces.
+   * Strips the unsupported `mqueue` filesystem mount.
+   * Clears `cgroupsPath` and device restrictions to bypass BPF devices cgroup programming.
+   * Injects `--rootless true` and `--no-pivot` flags to run container processes natively under root without cgroup or pivot_root jail errors.
+
+---
+
+## 4. How to Use & Access Remotely
+
+Since the server is fully configured with headless autostart, you can access and manage it from any machine on your local Wi-Fi network.
+
+### 1. SSH into the Phone (Android/Termux Host)
+Connect to the phone using Termux's SSH daemon (runs on port `8022` by default):
 ```bash
-ssh -p 8022 <termux-user>@localhost
+ssh -p 8022 u0_a250@192.168.0.12
 ```
-Install the Termux `tsu` package to run commands as root easily:
+*(Replace `u0_a250` with your Termux username, and `192.168.0.12` with the phone's current Wi-Fi IP address).*
+
+### 2. Enter the Ubuntu Chroot
+Once logged into Termux, switch to root and enter the Ubuntu chroot environment:
 ```bash
-pkg update && pkg install tsu -y
+tsu
+sh /data/data/com.termux/files/home/scripts/chroot-ubuntu.sh
+```
+You are now in a full Ubuntu environment running on your phone!
+
+### 3. Run and Manage Docker Containers
+Inside the chroot, you can run standard Docker commands. Containers **must** be run using host networking (`--net=host`) to bypass Android's virtual network interface constraints:
+```bash
+# Verify daemon is running
+docker version
+
+# Run a test container
+docker run --net=host --rm hello-world
+
+# Run a background service (e.g., Nginx web server)
+docker run -d --net=host --name web-server nginx
 ```
 
-### Step 2: Download Docker Static Binaries
-Download and extract the static binaries for Linux AArch64 (ARM64) inside Termux:
-```bash
-curl -fsSL https://download.docker.com/linux/static/stable/aarch64/docker-27.5.1.tgz -o docker.tgz
-tar xzf docker.tgz
-```
-Move the binaries to Termux's execution path:
-```bash
-cp docker/* $PREFIX/bin/
-rm -rf docker docker.tgz
+### 4. Access Services Over Wi-Fi
+Since containers share the host network stack, any service started inside a container binds directly to the phone's IP address.
+For example, if you run a service binding to port `80` (like the Nginx container above), it is immediately accessible from your Mac, phone, or tablet browser at:
+```text
+http://192.168.0.12/
 ```
 
-### Step 3: Mount Control Groups (cgroups)
-Android does not mount cgroups to standard locations expected by Docker. Run these commands as root (`tsu`) to set them up:
-```bash
-tsu -c "mount -t tmpfs -o uid=0,gid=0,mode=0755 cgroup /sys/fs/cgroup"
-tsu -c "mkdir -p /sys/fs/cgroup/memory"
-tsu -c "mount -t cgroup -o memory cgroup /sys/fs/cgroup/memory"
-```
+---
 
-### Step 4: Run the Docker Daemon
-Start the Docker daemon in the background:
-```bash
-tsu -c "dockerd --iptables=false --bridge=none &"
-```
-*(Note: `--iptables=false` and `--bridge=none` are required to bypass Android's restricted network policies unless custom routing tables are established)*.
+## 5. Boot Auto-Start Configuration
 
-### Step 5: Test a Container
-Run the official hello-world container to verify operations:
-```bash
-tsu -c "docker run hello-world"
-```
-
-### Step 6: Make Docker Persistent (Termux:Boot Integration)
-To start the SSH server and Docker daemon automatically when the phone boots up, edit or create `~/.termux/boot/start-sshd` inside Termux:
-```bash
-#!/usr/bin/env bash
-termux-wake-lock
-sshd
-
-# Mount cgroups
-tsu -c "mount -t tmpfs -o uid=0,gid=0,mode=0755 cgroup /sys/fs/cgroup 2>/dev/null || true"
-tsu -c "mkdir -p /sys/fs/cgroup/memory"
-tsu -c "mount -t cgroup -o memory cgroup /sys/fs/cgroup/memory 2>/dev/null || true"
-
-# Start Docker daemon
-tsu -c "dockerd --iptables=false --bridge=none &"
-```
-Ensure the boot script is executable:
-```bash
-chmod +x ~/.termux/boot/start-sshd
-```
+The phone is configured to automatically mount the chroot, start the SSH daemon, and launch Docker whenever it boots up:
+1. **Termux:Boot:** An Android background service extension that triggers Termux scripts at boot.
+2. **Start Script:** Placed at `~/.termux/boot/start-chroot`. This script automatically locks the wake state (preventing the CPU from sleeping), starts `sshd`, and mounts the Ubuntu rootfs cleanly.
+3. **Battery Optimization:** Ensure Termux and Termux:Boot are excluded from Android battery optimization settings (Settings → Apps → Termux → Battery → Unrestricted) to prevent Android from reaping background container runtimes.
