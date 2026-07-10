@@ -1,0 +1,17 @@
+# User configuration
+config.env
+.env
+
+# Large ROM / Partition Images
+*.img
+tmp_rom/
+
+# Android / Termux package installers
+*.apk
+
+# Executable binaries and dumpers
+payload-dumper-go
+payload.bin
+
+# OS files
+.DS_Store
