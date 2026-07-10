@@ -84,9 +84,31 @@ fi
 # Check battery optimization
 echo "[*] Checking battery optimization exclusion..."
 if adb shell dumpsys deviceidle whitelist | grep -q "com.termux"; then
-    echo "[+] PASS: Termux is exempted from battery optimization."
+    echo "[+] PASS: Termux app is exempted from battery optimization."
 else
-    echo "[!] WARN: Termux is not exempted from battery optimization."
+    echo "[!] WARN: Termux app is NOT exempted from battery optimization."
+fi
+if adb shell dumpsys deviceidle whitelist | grep -q "com.termux.boot"; then
+    echo "[+] PASS: Termux:Boot app is exempted from battery optimization."
+else
+    echo "[!] WARN: Termux:Boot app is NOT exempted from battery optimization."
+fi
+
+# Check Android 12 Phantom Process Killer settings
+echo "[*] Checking Android 12 Phantom Process Killer settings..."
+MONITOR_PHANTOM=$(adb shell settings get global settings_enable_monitor_phantom_procs | tr -d '\r\n')
+MAX_PHANTOM=$(adb shell /system/bin/device_config get activity_manager max_phantom_processes | tr -d '\r\n')
+
+if [ "$MONITOR_PHANTOM" = "false" ]; then
+    echo "[+] PASS: Phantom process monitoring is disabled."
+else
+    echo "[!] WARN: Phantom process monitoring is NOT disabled (current: $MONITOR_PHANTOM)."
+fi
+
+if [ "$MAX_PHANTOM" = "2147483647" ]; then
+    echo "[+] PASS: Max phantom processes limit is set to maximum."
+else
+    echo "[!] WARN: Max phantom processes limit is NOT set to maximum (current: $MAX_PHANTOM)."
 fi
 
 # Check IP

@@ -8,4 +8,4 @@ if ! pgrep -x "sshd" >/dev/null; then
 fi
 
 # Execute the chroot script as root to mount everything and start Docker
-su -c "sh /data/data/com.termux/files/home/scripts/chroot-ubuntu.sh true"
+su -c "bash /data/data/com.termux/files/home/scripts/chroot-ubuntu.sh true"
