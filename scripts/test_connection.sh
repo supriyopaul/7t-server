@@ -12,7 +12,12 @@ fi
 
 # Apply config overrides or defaults
 PORT="${SSH_PORT:-8022}"
-TERMUX_USER="${TERMUX_USER:-u0_a250}"
+TERMUX_USER="${TERMUX_USER:-}"
+if [ -z "$TERMUX_USER" ]; then
+    echo "[-] Error: TERMUX_USER is not defined."
+    echo "    Please create/configure 'config.env' with your Termux username (obtained by running 'whoami' in Termux)."
+    exit 1
+fi
 ADB_DEVICE_ID="${ADB_DEVICE_ID:-}"
 
 # Wrap adb tool to enforce target device targeting
