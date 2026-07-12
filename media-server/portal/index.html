@@ -1,0 +1,390 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Media Server — Dashboard</title>
+    <meta name="description" content="Self-hosted media automation server with Prowlarr, Radarr, Sonarr, qBittorrent and Jellyfin">
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700&display=swap" rel="stylesheet">
+    <style>
+        :root {
+            --bg-primary: #08080d;
+            --bg-surface: rgba(255, 255, 255, 0.025);
+            --bg-surface-hover: rgba(255, 255, 255, 0.055);
+            --border: rgba(255, 255, 255, 0.06);
+            --border-hover: rgba(255, 255, 255, 0.14);
+            --text-primary: #ececf1;
+            --text-secondary: #7c7c8a;
+            --text-muted: #45454f;
+            --radius: 16px;
+            --radius-sm: 10px;
+
+            --c-prowlarr: #ffa800;
+            --c-radarr: #ffc230;
+            --c-sonarr: #2ecfca;
+            --c-qbit: #4c8bf5;
+            --c-jellyfin: #a95bf0;
+            --c-gdrive: #34a853;
+        }
+
+        * { margin: 0; padding: 0; box-sizing: border-box; }
+
+        body {
+            font-family: 'Inter', -apple-system, BlinkMacSystemFont, sans-serif;
+            background: var(--bg-primary);
+            color: var(--text-primary);
+            min-height: 100vh;
+            overflow-x: hidden;
+        }
+
+        /* Ambient glow */
+        .ambient {
+            position: fixed;
+            inset: 0;
+            z-index: 0;
+            pointer-events: none;
+            overflow: hidden;
+        }
+        .ambient .orb {
+            position: absolute;
+            border-radius: 50%;
+            filter: blur(140px);
+            opacity: 0.2;
+            animation: drift 25s infinite ease-in-out;
+        }
+        .ambient .orb:nth-child(1) {
+            width: 500px; height: 500px;
+            background: var(--c-jellyfin);
+            top: -200px; right: -100px;
+        }
+        .ambient .orb:nth-child(2) {
+            width: 400px; height: 400px;
+            background: var(--c-sonarr);
+            bottom: -100px; left: -80px;
+            animation-delay: -12s;
+        }
+        .ambient .orb:nth-child(3) {
+            width: 300px; height: 300px;
+            background: var(--c-prowlarr);
+            top: 40%; left: 50%;
+            animation-delay: -7s;
+            opacity: 0.1;
+        }
+        @keyframes drift {
+            0%, 100% { transform: translate(0, 0) scale(1); }
+            33% { transform: translate(25px, -20px) scale(1.04); }
+            66% { transform: translate(-15px, 15px) scale(0.96); }
+        }
+
+        .page {
+            position: relative;
+            z-index: 1;
+            max-width: 880px;
+            margin: 0 auto;
+            padding: 2.5rem 1.25rem;
+            min-height: 100vh;
+            display: flex;
+            flex-direction: column;
+            justify-content: center;
+        }
+
+        /* Header */
+        .header { text-align: center; margin-bottom: 2.5rem; }
+        .header .badge {
+            display: inline-flex;
+            align-items: center;
+            gap: 0.5rem;
+            padding: 0.35rem 0.85rem;
+            background: var(--bg-surface);
+            border: 1px solid var(--border);
+            border-radius: 20px;
+            font-size: 0.72rem;
+            color: var(--text-secondary);
+            margin-bottom: 1.25rem;
+            letter-spacing: 0.02em;
+        }
+        .header .badge .dot {
+            width: 6px; height: 6px;
+            border-radius: 50%;
+            background: var(--c-gdrive);
+            box-shadow: 0 0 8px var(--c-gdrive);
+            animation: pulse-dot 2.5s infinite;
+        }
+        @keyframes pulse-dot {
+            0%, 100% { opacity: 1; transform: scale(1); }
+            50% { opacity: 0.4; transform: scale(0.85); }
+        }
+        .header h1 {
+            font-size: 2rem;
+            font-weight: 700;
+            letter-spacing: -0.04em;
+            margin-bottom: 0.3rem;
+        }
+        .header p {
+            color: var(--text-secondary);
+            font-size: 0.88rem;
+        }
+
+        /* Grid layout */
+        .grid {
+            display: grid;
+            grid-template-columns: repeat(3, 1fr);
+            gap: 1rem;
+        }
+
+        /* Cards */
+        .card {
+            position: relative;
+            background: var(--bg-surface);
+            border: 1px solid var(--border);
+            border-radius: var(--radius);
+            padding: 1.5rem 1.25rem;
+            text-decoration: none;
+            color: inherit;
+            transition: all 0.35s cubic-bezier(0.16, 1, 0.3, 1);
+            overflow: hidden;
+        }
+        .card::after {
+            content: '';
+            position: absolute;
+            top: 0; left: 0; right: 0;
+            height: 2px;
+            background: linear-gradient(90deg, transparent, var(--card-color, #fff), transparent);
+            opacity: 0;
+            transition: opacity 0.35s;
+        }
+        .card:hover {
+            background: var(--bg-surface-hover);
+            border-color: var(--border-hover);
+            transform: translateY(-3px);
+            box-shadow: 0 0 50px -15px color-mix(in srgb, var(--card-color, #fff) 20%, transparent);
+        }
+        .card:hover::after { opacity: 0.7; }
+        .card:active { transform: translateY(-1px); }
+
+        .card .icon {
+            width: 42px; height: 42px;
+            border-radius: var(--radius-sm);
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            font-size: 1.4rem;
+            margin-bottom: 1rem;
+            background: rgba(255,255,255,0.04);
+            border: 1px solid rgba(255,255,255,0.06);
+            transition: transform 0.3s;
+        }
+        .card:hover .icon { transform: scale(1.08); }
+
+        .card h2 {
+            font-size: 0.95rem;
+            font-weight: 600;
+            margin-bottom: 0.25rem;
+            letter-spacing: -0.01em;
+        }
+        .card .desc {
+            font-size: 0.75rem;
+            color: var(--text-secondary);
+            line-height: 1.45;
+            margin-bottom: 0.75rem;
+        }
+        .card .tag {
+            font-size: 0.65rem;
+            font-family: 'SF Mono', 'Fira Code', 'Cascadia Code', monospace;
+            color: var(--text-muted);
+            padding: 0.2rem 0.5rem;
+            background: rgba(255,255,255,0.03);
+            border-radius: 5px;
+            display: inline-block;
+        }
+
+        .card .arrow {
+            position: absolute;
+            top: 1.5rem; right: 1.25rem;
+            font-size: 1rem;
+            color: var(--text-muted);
+            opacity: 0;
+            transform: translateX(-6px);
+            transition: all 0.3s;
+        }
+        .card:hover .arrow {
+            opacity: 1;
+            transform: translateX(0);
+            color: var(--text-secondary);
+        }
+
+        /* Card accent colors */
+        .card.prowlarr { --card-color: var(--c-prowlarr); }
+        .card.radarr   { --card-color: var(--c-radarr); }
+        .card.sonarr    { --card-color: var(--c-sonarr); }
+        .card.qbit      { --card-color: var(--c-qbit); }
+        .card.jellyfin  { --card-color: var(--c-jellyfin); }
+        .card.gdrive    { --card-color: var(--c-gdrive); }
+
+        /* Footer */
+        .footer {
+            margin-top: 2.5rem;
+            text-align: center;
+        }
+        .status-row {
+            display: flex;
+            justify-content: center;
+            flex-wrap: wrap;
+            gap: 1.25rem;
+            font-size: 0.7rem;
+            color: var(--text-muted);
+        }
+        .status-item {
+            display: flex;
+            align-items: center;
+            gap: 0.35rem;
+        }
+        .status-item .ind {
+            width: 5px; height: 5px;
+            border-radius: 50%;
+            background: #444;
+            transition: all 0.5s;
+        }
+        .status-item .ind.up {
+            background: var(--c-gdrive);
+            box-shadow: 0 0 6px var(--c-gdrive);
+        }
+
+        .footer .info {
+            margin-top: 1rem;
+            font-size: 0.7rem;
+            color: var(--text-muted);
+        }
+
+        /* Responsive */
+        @media (max-width: 720px) {
+            .grid { grid-template-columns: repeat(2, 1fr); }
+        }
+        @media (max-width: 480px) {
+            .grid { grid-template-columns: 1fr; }
+            .page { padding: 1.5rem 1rem; }
+            .header h1 { font-size: 1.5rem; }
+        }
+    </style>
+</head>
+<body>
+    <div class="ambient">
+        <div class="orb"></div>
+        <div class="orb"></div>
+        <div class="orb"></div>
+    </div>
+
+    <div class="page">
+        <header class="header">
+            <div class="badge">
+                <span class="dot"></span>
+                <span>OnePlus 7T &bull; Google Drive Storage</span>
+            </div>
+            <h1>📡 Media Server</h1>
+            <p>Search &bull; Download &bull; Stream to TV</p>
+        </header>
+
+        <div class="grid" id="grid">
+            <a class="card prowlarr" id="card-prowlarr" href="//:9696">
+                <span class="arrow">→</span>
+                <div class="icon">🔍</div>
+                <h2>Prowlarr</h2>
+                <p class="desc">Manage torrent indexers & search sources</p>
+                <span class="tag">:9696</span>
+            </a>
+
+            <a class="card radarr" id="card-radarr" href="//:7878">
+                <span class="arrow">→</span>
+                <div class="icon">🎬</div>
+                <h2>Radarr</h2>
+                <p class="desc">Automated movie search & download</p>
+                <span class="tag">:7878</span>
+            </a>
+
+            <a class="card sonarr" id="card-sonarr" href="//:8989">
+                <span class="arrow">→</span>
+                <div class="icon">📺</div>
+                <h2>Sonarr</h2>
+                <p class="desc">Automated TV show episodes</p>
+                <span class="tag">:8989</span>
+            </a>
+
+            <a class="card qbit" id="card-qbit" href="//:8080">
+                <span class="arrow">→</span>
+                <div class="icon">⬇️</div>
+                <h2>qBittorrent</h2>
+                <p class="desc">Torrent downloads & seeding</p>
+                <span class="tag">:8080</span>
+            </a>
+
+            <a class="card jellyfin" id="card-jellyfin" href="//:8096">
+                <span class="arrow">→</span>
+                <div class="icon">📡</div>
+                <h2>Jellyfin</h2>
+                <p class="desc">Stream to TV via DLNA & apps</p>
+                <span class="tag">:8096</span>
+            </a>
+
+            <a class="card gdrive" id="card-gdrive" href="https://drive.google.com" target="_blank">
+                <span class="arrow">→</span>
+                <div class="icon">☁️</div>
+                <h2>Google Drive</h2>
+                <p class="desc">Cloud storage for all your media</p>
+                <span class="tag">drive.google.com</span>
+            </a>
+        </div>
+
+        <footer class="footer">
+            <div class="status-row" id="status">
+                <span class="status-item"><span class="ind" id="s-prowlarr"></span>Prowlarr</span>
+                <span class="status-item"><span class="ind" id="s-radarr"></span>Radarr</span>
+                <span class="status-item"><span class="ind" id="s-sonarr"></span>Sonarr</span>
+                <span class="status-item"><span class="ind" id="s-qbit"></span>qBittorrent</span>
+                <span class="status-item"><span class="ind" id="s-jellyfin"></span>Jellyfin</span>
+            </div>
+            <p class="info">Media auto-syncs to Google Drive &bull; Streams via DLNA to your TV</p>
+        </footer>
+    </div>
+
+    <script>
+        const host = location.hostname;
+
+        // Fix card links
+        document.querySelectorAll('.card[href^="//"]').forEach(card => {
+            const m = card.getAttribute('href').match(/:(\d+)$/);
+            if (m) card.href = 'http://' + host + ':' + m[1];
+        });
+
+        // Health checks
+        const checks = [
+            { port: 9696, id: 's-prowlarr' },
+            { port: 7878, id: 's-radarr' },
+            { port: 8989, id: 's-sonarr' },
+            { port: 8080, id: 's-qbit' },
+            { port: 8096, id: 's-jellyfin' },
+        ];
+
+        async function healthCheck() {
+            for (const svc of checks) {
+                const el = document.getElementById(svc.id);
+                try {
+                    const ctrl = new AbortController();
+                    const t = setTimeout(() => ctrl.abort(), 3000);
+                    await fetch('http://' + host + ':' + svc.port + '/', {
+                        mode: 'no-cors', signal: ctrl.signal
+                    });
+                    clearTimeout(t);
+                    el.classList.add('up');
+                } catch {
+                    el.classList.remove('up');
+                }
+            }
+        }
+
+        healthCheck();
+        setInterval(healthCheck, 30000);
+    </script>
+</body>
+</html>

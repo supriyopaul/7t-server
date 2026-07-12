@@ -1,0 +1,131 @@
+# =============================================================================
+# Media Server Stack — OnePlus 7T Phone Server
+# =============================================================================
+# Full *arr automation stack with Google Drive storage and TV streaming.
+#
+# All services use host networking (required by Android Docker setup).
+# Deploy: docker compose up -d
+# =============================================================================
+
+services:
+
+  # ---------------------------------------------------------------------------
+  # 🔍 Prowlarr — Indexer Manager
+  # Manages torrent/usenet indexers and syncs them to Radarr & Sonarr
+  # ---------------------------------------------------------------------------
+  prowlarr:
+    image: lscr.io/linuxserver/prowlarr:latest
+    container_name: prowlarr
+    entrypoint: ["/app/prowlarr/bin/Prowlarr", "-nobrowser", "-data=/config"]
+    network_mode: host
+    restart: unless-stopped
+    environment:
+      - PUID=${PUID:-0}
+      - PGID=${PGID:-0}
+      - TZ=${TZ:-Asia/Kolkata}
+    volumes:
+      - ${CONFIG_DIR:-/srv/media-server}/prowlarr:/config
+      - /etc/hosts:/etc/hosts:ro
+
+  # ---------------------------------------------------------------------------
+  # 🎬 Radarr — Movie Automation
+  # Monitors, searches, and downloads movies automatically
+  # ---------------------------------------------------------------------------
+  radarr:
+    image: lscr.io/linuxserver/radarr:latest
+    container_name: radarr
+    entrypoint: ["/app/radarr/bin/Radarr", "-nobrowser", "-data=/config"]
+    network_mode: host
+    restart: unless-stopped
+    environment:
+      - PUID=${PUID:-0}
+      - PGID=${PGID:-0}
+      - TZ=${TZ:-Asia/Kolkata}
+    volumes:
+      - ${CONFIG_DIR:-/srv/media-server}/radarr:/config
+      - ${DOWNLOADS_DIR:-/downloads}:/downloads
+      - ${MEDIA_DIR:-/srv/media}/Movies:/movies
+      - /etc/hosts:/etc/hosts:ro
+
+  # ---------------------------------------------------------------------------
+  # 📺 Sonarr — TV Show Automation
+  # Monitors, searches, and downloads TV episodes automatically
+  # ---------------------------------------------------------------------------
+  sonarr:
+    image: lscr.io/linuxserver/sonarr:latest
+    container_name: sonarr
+    entrypoint: ["/app/sonarr/bin/Sonarr", "-nobrowser", "-data=/config"]
+    network_mode: host
+    restart: unless-stopped
+    environment:
+      - PUID=${PUID:-0}
+      - PGID=${PGID:-0}
+      - TZ=${TZ:-Asia/Kolkata}
+    volumes:
+      - ${CONFIG_DIR:-/srv/media-server}/sonarr:/config
+      - ${DOWNLOADS_DIR:-/downloads}:/downloads
+      - ${MEDIA_DIR:-/srv/media}/TV:/tv
+      - /etc/hosts:/etc/hosts:ro
+
+  # ---------------------------------------------------------------------------
+  # ⬇️  qBittorrent — Torrent Client
+  # Downloads torrents sent by Radarr/Sonarr. Web UI for manual torrents too.
+  # Default credentials: admin / check container logs for temp password
+  # ---------------------------------------------------------------------------
+  qbittorrent:
+    image: lscr.io/linuxserver/qbittorrent:latest
+    container_name: qbittorrent
+    entrypoint: ["/app/qbittorrent-nox", "--webui-port=8080", "--profile=/config", "--confirm-legal-notice"]
+    network_mode: host
+    restart: unless-stopped
+    environment:
+      - PUID=${PUID:-0}
+      - PGID=${PGID:-0}
+      - TZ=${TZ:-Asia/Kolkata}
+      - WEBUI_PORT=${QBITTORRENT_PORT:-8080}
+    volumes:
+      - ${CONFIG_DIR:-/srv/media-server}/qbittorrent:/config
+      - ${DOWNLOADS_DIR:-/downloads}:/downloads
+      - ${CONFIG_DIR:-/srv/media-server}/scripts:/scripts:ro
+
+  # ---------------------------------------------------------------------------
+  # 📡 Jellyfin — Media Server + DLNA for TV
+  # Streams media to your TV, phone, or browser. DLNA plugin for Smart TVs.
+  # ---------------------------------------------------------------------------
+  jellyfin:
+    image: jellyfin/jellyfin:latest
+    container_name: jellyfin
+    network_mode: host
+    restart: unless-stopped
+    environment:
+      - JELLYFIN_PublishedServerUrl=http://${PHONE_IP}:${JELLYFIN_PORT:-8096}
+    volumes:
+      - ${CONFIG_DIR:-/srv/media-server}/jellyfin/config:/config
+      - ${CONFIG_DIR:-/srv/media-server}/jellyfin/cache:/cache
+      - ${MEDIA_DIR:-/srv/media}/Movies:/media/movies:ro
+      - ${MEDIA_DIR:-/srv/media}/TV:/media/tv:ro
+
+  # ---------------------------------------------------------------------------
+  # 🏠 Portal — Landing Page
+  # Nginx serving a dashboard with links to all services + health indicators
+  # ---------------------------------------------------------------------------
+  portal:
+    image: nginx:alpine
+    container_name: media-portal
+    network_mode: host
+    restart: unless-stopped
+    volumes:
+      - ${CONFIG_DIR:-/srv/media-server}/portal:/usr/share/nginx/html:ro
+
+  # ---------------------------------------------------------------------------
+  # 🛡️ FlareSolverr — Bypass Cloudflare Protection
+  # Solves Cloudflare JS Challenges and Captchas on torrent indexers
+  # ---------------------------------------------------------------------------
+  flaresolverr:
+    image: ghcr.io/flaresolverr/flaresolverr:latest
+    container_name: flaresolverr
+    network_mode: host
+    restart: unless-stopped
+    environment:
+      - LOG_LEVEL=${LOG_LEVEL:-info}
+      - TZ=${TZ:-Asia/Kolkata}
